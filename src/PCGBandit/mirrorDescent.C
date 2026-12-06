@@ -2,7 +2,7 @@
                 Functions for entropic mirror descent updates.
 \*---------------------------------------------------------------------------*/
 
-#include "MirrorDescent.H"
+#include "mirrorDescent.H"
 
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
@@ -48,11 +48,12 @@ scalar tsallisINF(
     }
 
     if (i == maxNewtonIter) {
-        Info<< "Newton solver did not converge: " << update << endl;
+        WarningInFunction << "Newton solver did not converge:"  << update << endl;
     }
     return x;
 
 }
+
 
 scalar tsallisINF(
     const scalarField& loss, 
@@ -62,8 +63,17 @@ scalar tsallisINF(
     const scalar alpha
 ) {
 
+    if (alpha == 1.0) {
+        probs = softmax(-eta * loss);
+        return x;
+    }
+
+    // - The general alpha implementation uses the Tsallis entropy formula from Ito (2024),
+    //   which differs from the formula in Zimmert & Seldin (2021) by a 1 / alpha factor.
+    //   We thus divide the step-size by alpha when passing to the alpha = 0.5 method above,
+    //   which uses the Zimmert & Seldin (2021) formula.
     if (alpha == 0.5) {
-        return tsallisINF(loss, eta, probs, x);
+        return tsallisINF(loss, eta / alpha, probs, x);
     }
 
     scalar minLoss = min(loss);
@@ -86,7 +96,7 @@ scalar tsallisINF(
     }
 
     if (i == maxNewtonIter) {
-        Info<< "Newton solver did not converge: " << update << endl;
+        WarningInFunction << "Newton solver did not converge:"  << update << endl;
     }
     return x;
 

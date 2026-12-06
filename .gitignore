@@ -1,5 +1,5 @@
 # OpenFOAM wmake build artifacts
-Make/linux*/
+**/Make/linux*/
 lnInclude/
 
 # Python

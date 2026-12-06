@@ -446,22 +446,26 @@ void Foam::FGAMGSolver::initVcycle
     solveScalarField& scratch2
 ) const
 {
+    // Accumulate factor nonzeros over the smoothers constructed below.
+    debug::controlDict().set<label>("ICTC_SMOOTHER_NNZ", 0);
 
     label maxSize = matrix_.diag().size();
 
     coarseCorrFields.setSize(matrixLevels_.size());
     coarseSources.setSize(matrixLevels_.size());
-    smoothers.setSize(matrixLevels_.size() + 1);
+    // The final coarse matrix is solved separately, without smoothing.
+    smoothers.setSize(matrixLevels_.size());
+    const label coarsestSmoothingLevel = smoothers.size() - 1;
 
-    // Finds range of parameterized smoothers specified in the solver
-    List<word> smootherRange = findSmootherRange();
-
-    // Creates copy of the solver (original copy can't be modified directly)
+    const List<word> smootherRange = findSmootherRange();
     dictionary modifiedControlDict(controlDict_);
 
-    // Selects initial smoother for the finest level
-    if (smootherRange.size() > 0) {
-	selectSmootherPerLevel(0, matrixLevels_.size(), smootherRange, modifiedControlDict);
+    if (!smootherRange.empty())
+    {
+        selectSmootherPerLevel
+        (
+            0, coarsestSmoothingLevel, smootherRange, modifiedControlDict
+        );
     }
 
     // Create the smoother for the finest level
@@ -496,11 +500,23 @@ void Foam::FGAMGSolver::initVcycle
 
             maxSize = max(maxSize, nCoarseCells);
 
-            coarseCorrFields.set(leveli, new solveScalarField(nCoarseCells)); 
-		
-	    if (smootherRange.size() > 0) {
-		selectSmootherPerLevel(leveli+1, matrixLevels_.size(), smootherRange, modifiedControlDict);
-	    }
+            coarseCorrFields.set(leveli, new solveScalarField(nCoarseCells));
+
+            if (leveli + 1 == matrixLevels_.size())
+            {
+                continue;
+            }
+
+            if (!smootherRange.empty())
+            {
+                selectSmootherPerLevel
+                (
+                    leveli + 1,
+                    coarsestSmoothingLevel,
+                    smootherRange,
+                    modifiedControlDict
+                );
+            }
 
             smoothers.set
             (
@@ -526,58 +542,74 @@ void Foam::FGAMGSolver::initVcycle
     }
 }
 
+// Interpolate only within a parameterized smoother family.
+static Foam::word smootherFamily(const Foam::word& s)
+{
+    if (s.find("ICTCGaussSeidel_") == 0)                 return "ICTCGaussSeidel";
+    if (s.find("ICTC_") == 0)                            return "ICTC";
+    if (s.find("DICSOR_") == 0)                         return "DICSOR";
+    if (s.find("SOR_") == 0)                            return "SOR";
+    return s;
+}
+
+
 Foam::List<Foam::word> Foam::FGAMGSolver::findSmootherRange()
 const
 {
-    
-    // Retrieves finest & coarsest level drop tolerances if specified in solution file; otherwise defaults to n/A
     const word finestSmoother(controlDict_.lookup("smoother"));
-    const word coarsestSmoother = controlDict_.getOrDefault("coarsestSmoother", finestSmoother);
+    const word coarsestSmoother = controlDict_.getOrDefault<word>
+    (
+        "coarsestSmoother", finestSmoother
+    );
 
-    // Checks that two different drop tolerance bounds were specified
-    if (coarsestSmoother != finestSmoother) {
-
-	// Finds index bounds on list of smoother parameterizations
-	label startingIndex = smootherList.find(finestSmoother);
-	label endingIndex = smootherList.find(coarsestSmoother);
-	bool reversedBounds = false;
-
-
-	// Throws error if improper drop tolerance bounds were specified
-	if (startingIndex == -1 || endingIndex == -1) {
-        	FatalErrorInFunction << "Improper drop tolerance specified in solution file. \n"
-		<< "Please retry with selections from " << smootherList  
-		<< " for both finest and coarsest levels." << exit(FatalError);
-	}
-
-	// Stores values to check if coarsest and finest smoother specified belong to the same smoother family
-	bool startContainsGaussSeidel = smootherList[startingIndex].find("GaussSeidel") != word::npos;
-	bool endContainsGaussSeidel = smootherList[endingIndex].find("GaussSeidel") != word::npos;
-
-	if (startContainsGaussSeidel != endContainsGaussSeidel) {
-        	FatalErrorInFunction << "Smoother mismatch specified in solution file. \n"
-		<< "Please retry with selections from " << smootherList  
-		<< " that belong to the same family." << exit(FatalError);
-	}
-	// Flips bounds if specified in unexpected order
-	else if (startingIndex > endingIndex) {
-		Swap(startingIndex, endingIndex);
-		reversedBounds = true;
-	}
-
-	// Creates sub-list containing smoothers in the specified bounds
-	SubList<word> availableSmoothers(smootherList, endingIndex-startingIndex+1, startingIndex);
-
-	// Reverses the list in the case in which bounds were specified in unexpected order
-	if (reversedBounds) {
-		reverse(availableSmoothers);
-	}
-
-	return List<word>(availableSmoothers);
+    if (coarsestSmoother == finestSmoother)
+    {
+        return List<word>();
     }
 
-    // Returns empty list if finest and coarsest drop tolerances not specified
-    return List<word>();
+    // Locate built-in endpoints at omega=1 without changing their implementation.
+    const auto smootherIndex = [&](word name)
+    {
+        if (name == "GaussSeidel") name = "SOR_p1p0";
+        else if (name == "DICGaussSeidel") name = "DICSOR_p1p0";
+        return smootherList.find(name);
+    };
+    const label startingIndex = smootherIndex(finestSmoother);
+    const label endingIndex = smootherIndex(coarsestSmoother);
+
+    if (startingIndex == -1 || endingIndex == -1)
+    {
+        FatalErrorInFunction
+            << "Invalid smoother interpolation bounds. Select from "
+            << smootherList << ", GaussSeidel or DICGaussSeidel."
+            << exit(FatalError);
+    }
+
+    if
+    (
+        smootherFamily(smootherList[startingIndex])
+     != smootherFamily(smootherList[endingIndex])
+    )
+    {
+        FatalErrorInFunction
+            << "Finest and coarsest smoothers must belong to the same family."
+            << exit(FatalError);
+    }
+
+    if (startingIndex == endingIndex)
+    {
+        return List<word>({finestSmoother, coarsestSmoother});
+    }
+
+    const label step = startingIndex < endingIndex ? 1 : -1;
+    List<word> availableSmoothers(mag(endingIndex - startingIndex) + 1);
+    forAll(availableSmoothers, i)
+    {
+        availableSmoothers[i] = smootherList[startingIndex + step*i];
+    }
+    availableSmoothers.first() = finestSmoother;
+    availableSmoothers.last() = coarsestSmoother;
+    return availableSmoothers;
 }
 
 void Foam::FGAMGSolver::selectSmootherPerLevel
@@ -588,12 +620,9 @@ void Foam::FGAMGSolver::selectSmootherPerLevel
     dictionary& controlDict
 ) const
 {
-	// Calculate which smoother to select from list
-	scalar levelRatio = scalar(level) / scalar(maxLevels);
-	label index = floor(levelRatio*scalar(availableSmoothers.size()-1));
-
-	// Select smoother
-	controlDict.set("smoother", availableSmoothers[index]);
+    const scalar levelRatio = maxLevels ? scalar(level)/scalar(maxLevels) : 0;
+    const label index = floor(levelRatio*scalar(availableSmoothers.size() - 1));
+    controlDict.set("smoother", availableSmoothers[index]);
 }
 
 

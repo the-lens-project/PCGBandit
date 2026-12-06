@@ -4,16 +4,21 @@ Class
 Group
     grpLduMatrixSolvers
 Description
-    Preconditioner conjugate gradient solver for symmetric lduMatrices
-    that uses Tsallis-INF (as described in Zimmert & Seldin (2021) to
-    select which preconditioner to use.
+    Preconditioned conjugate gradient solver for symmetric lduMatrices.
+    Selects preconditioner and initial-guess configurations using Tsallis-INF,
+    SpectralINF, SpectralUCB, or Thompson sampling.
 SourceFiles
     PCGBandit.C
 \*---------------------------------------------------------------------------*/
 #ifndef PCGBandit_H
 #define PCGBandit_H
 #include "lduMatrix.H"
-#include "MirrorDescent.H"
+#include "autoPtr.H"
+#include "mirrorDescent.H"
+#include "similarityMatrix.H"
+#include "subspaceInitializer.H"
+#include "costEstimation.H"
+#include "configurationSpace.H"
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 namespace Foam
 {
@@ -41,13 +46,11 @@ private:
     word banditAlgorithm_;
     label backstop_;
     label static_;
-    label nGeometricD_;   // mesh geometric dimensionality (2 or 3)
+    autoPtr<subspaceInitializer> subspace_;
+    costEstimation costs_;
+
 
     void queryLearner(const scalar initialResidual) const;
-    scalar perIterationCostEstimate(const word preconditioner) const;
-    scalar setupCostEstimate(const word preconditioner) const;
-    scalar communicationCostEstimate(const word preconditioner) const;
-    scalar totalCostEstimate(const label nIterations) const;
 
 public:
     //- Runtime type information

@@ -1,2 +1,8 @@
+mirrorDescent.C
+costEstimation.C
+configurationSpace.C
+spectral/graphLaplacian.C
+spectral/similarityMatrix.C
 PCGBandit.C
+
 LIB = $(FOAM_USER_LIBBIN)/libPCGBandit
