@@ -303,7 +303,8 @@ void similarityMatrix::discoverAxes(const List<dictionary>& armDicts)
 
         for (const word& key : armDict.toc())
         {
-            if (key == "cacheAgglomeration") continue;
+            // keys used for agglomeration bookkeeping, not as configuration axes
+            if (key == "cacheAgglomeration" || key == "name") continue;
 
             if (key == "preconditioner")
             {
@@ -345,7 +346,7 @@ void similarityMatrix::discoverAxes(const List<dictionary>& armDicts)
                 continue;
             }
 
-            if (key == "directSolveCoarsest")
+            if (key == "directSolveCoarsest" || key == "scaleCorrection")
             {
                 setCategory(arm, key, armDict.get<bool>(key) ? "yes" : "no");
                 continue;

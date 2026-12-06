@@ -17,6 +17,7 @@ namespace Foam
         Tuple2<word, List<word>>("smoother",                {"GaussSeidel", "DIC", "DICGaussSeidel", "symGaussSeidel"}),
         Tuple2<word, List<word>>("agglomerator",            {"faceAreaPair", "algebraicPair"}),
         Tuple2<word, List<word>>("directSolveCoarsest",     {"no", "yes"}),
+        Tuple2<word, List<word>>("scaleCorrection",         {"yes", "no"}), // set to matrix.symmetric() if untuned
         Tuple2<word, List<word>>("nCellsInCoarsestLevel",   {"10", "100", "1000"}),
         Tuple2<word, List<word>>("mergeLevels",             {"1", "2"}),
         Tuple2<word, List<word>>("nPreSweeps",              {"0", "2"}),
@@ -214,7 +215,8 @@ void Foam::configurationSpace::appendGAMG
 (
     const dictionary& solverControls,
     const lduMatrix& matrix,
-    const label staticArm
+    const label staticArm,
+    const word& banditName
 )
 {
     // --- Read GAMG tune flags and option lists
@@ -322,14 +324,42 @@ void Foam::configurationSpace::appendGAMG
         }
         pd.set("cacheAgglomeration", cacheAgglomeration);
 
+        // --- The options as given (pd re-parses "10" as a number)
+        HashTable<word> chosen;
         label remaining = i;
         for (label j = GAMGDefaultLists.size()-1; j >= 0; j--) {
             if (GAMGOptions[j].size() > 0) {
                 label size = GAMGOptions[j].size();
                 word config = GAMGOptions[j][remaining % size];
                 pd.set(GAMGDefaultLists[j].first(), config);
+                chosen.set(GAMGDefaultLists[j].first(), config);
                 remaining /= size;
             }
+        }
+
+        // --- GAMGAgglomeration::New looks an agglomeration up only by "name"
+        //     (default "GAMGAgglomeration") and returns it whatever its
+        //     parameters, and an uncached GAMG solver deletes the one it found.
+        //     Without a name of their own, uncached arms would run on (and
+        //     delete) any other GAMG solver's cached hierarchy on the mesh.
+        //     The name holds the bandit and the arm's agglomeration parameters
+        //     (GAMG's defaults if unset), so arms sharing it build the same
+        //     hierarchy. Not an axis: similarityMatrix skips it.
+        if (!cacheAgglomeration) {
+            auto option = [&chosen](const word& param, const word& deflt) {
+                return chosen.found(param) ? chosen[param] : deflt;
+            };
+            pd.set
+            (
+                "name",
+                word
+                (
+                    "PCGBandit_" + banditName
+                  + "_" + option("agglomerator", "faceAreaPair")
+                  + "_n" + option("nCellsInCoarsestLevel", "10")
+                  + "_m" + option("mergeLevels", "1")
+                )
+            );
         }
 
         OStringStream oss;
@@ -369,13 +399,14 @@ Foam::configurationSpace::configurationSpace
 (
     const dictionary& solverControls,
     const lduMatrix& matrix,
-    const label staticArm
+    const label staticArm,
+    const word& banditName
 )
 {
     // Order is the contract; see the header.
     appendICTC(solverControls);
     appendDIC(solverControls);
-    appendGAMG(solverControls, matrix, staticArm);
+    appendGAMG(solverControls, matrix, staticArm, banditName);
     expandInitializations(solverControls);
 
     // Ceilings over the assembled arms, not over the raw tune lists: the

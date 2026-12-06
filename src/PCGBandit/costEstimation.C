@@ -37,6 +37,24 @@ namespace Foam
         return p == "GAMG" || p == "FGAMG";
     }
 
+    //- V-cycle calls scale() on coarse level i of L after its pre-smoothing sweeps, if any,
+    //  and after prolongation. The level just above the coarsest (whose factor is 1) is scaled
+    //  only after prolongation and only if the correction is interpolated; the coarsest is
+    //  solved, not scaled. The finest level is scaled once more, outside this count.
+    static inline label coarseScaleCalls
+    (
+        const label i,
+        const label L,
+        const bool preSmoothed,
+        const bool interpolateCorrection
+    )
+    {
+        if (i >= L - 1) {
+            return 0;
+        }
+        return label(preSmoothed && i < L - 2) + label(interpolateCorrection || i < L - 2);
+    }
+
     static scalar smootherApplyCost
     (
         const word& smoother,
@@ -90,16 +108,28 @@ Foam::scalar Foam::costEstimation::communicationCostEstimate
 ) const
 {
     const label comm = matrix_.mesh().comm();
+    const label nProcs = Pstream::nProcs(comm);
 
-    if (Pstream::nProcs(comm) <= 1 || !isGAMG(preconditioner)) {
+    if (nProcs <= 1 || !isGAMG(preconditioner)) {
         return 0.0;
     }
 
     const GAMGAgglomeration& agg = GAMGAgglomeration::New(matrix_, armDict);
     const label L = agg.size();
 
-    // --- Each level: restrict/prolong + smoother halo exchange + scale reduction
-    scalar perVcycle = scalar(3 * L);
+    // --- Each level: restrict/prolong + smoother halo exchange
+    scalar perVcycle = scalar(2 * L);
+
+    // --- Each scale(): an Amul halo exchange and an allreduce
+    if (armDict.getOrDefault<bool>("scaleCorrection", matrix_.symmetric())) {
+        const bool preSmoothed = armDict.getOrDefault<label>("nPreSweeps", 0) > 0;
+        const bool interpolateCorrection = Switch(armDict.getOrDefault<word>("interpolateCorrection", "no"));
+        label nScales = 1;  // the finest level
+        for (label i = 0; i < L; i++) {
+            nScales += coarseScaleCalls(i, L, preSmoothed, interpolateCorrection);
+        }
+        perVcycle += scalar(nScales) * (1.0 + log2Procs(nProcs));
+    }
 
     // --- DIC-PCG iterations (n) if directSolveCoarsest is off
     if (L > 0 && !Switch(armDict.getOrDefault<word>("directSolveCoarsest", "no"))) {
@@ -149,7 +179,7 @@ Foam::scalar Foam::costEstimation::perIterationCostEstimate
     const bool interpolateCorrection = Switch(armDict.getOrDefault<word>("interpolateCorrection", "no"));
     const bool directSolveCoarsest = Switch(armDict.getOrDefault<word>("directSolveCoarsest", "no"));
 
-    const bool scaleCorrection = matrix_.symmetric();
+    const bool scaleCorrection = armDict.getOrDefault<bool>("scaleCorrection", matrix_.symmetric());
     const GAMGAgglomeration& agg = GAMGAgglomeration::New(matrix_, armDict);
     const label L = agg.size();
 
@@ -200,7 +230,8 @@ Foam::scalar Foam::costEstimation::perIterationCostEstimate
             perVcycle += scalar(2 * nf + 3 * nc);
         }
         if (scaleCorrection) {
-            perVcycle += scalar(2 * nf + 4 * nc);
+            perVcycle += scalar(coarseScaleCalls(i, L, nPreSweeps > 0, interpolateCorrection))
+                       * scalar(2 * nf + 4 * nc);
         }
     }
 

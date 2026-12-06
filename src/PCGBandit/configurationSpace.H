@@ -56,12 +56,14 @@ class configurationSpace
     //- The single unparameterised DIC arm
     void appendDIC(const dictionary& solverControls);
 
-    //- The cross-product over whichever GAMG <param>Tune axes are set
+    //- The cross-product over whichever GAMG <param>Tune axes are set;
+    //  uncached arms get agglomeration names prefixed with the bandit's name
     void appendGAMG
     (
         const dictionary& solverControls,
         const lduMatrix& matrix,
-        const label staticArm
+        const label staticArm,
+        const word& banditName
     );
 
     //- Multiply the subspace initialization axes onto every arm above
@@ -75,7 +77,8 @@ public:
     (
         const dictionary& solverControls,
         const lduMatrix& matrix,
-        const label staticArm
+        const label staticArm,
+        const word& banditName
     );
 
     const List<dictionary>& dicts() const noexcept { return dicts_; }

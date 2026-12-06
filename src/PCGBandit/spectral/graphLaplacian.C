@@ -357,12 +357,13 @@ void Foam::graphLaplacian::apply
 
 LLTMatrix<scalar> Foam::graphLaplacian::cholLapPlusProb(
     const scalarField& probs,
-    const scalar mu
+    const scalar mu,
+    const scalar shift
 ) const
 {
     SquareMatrix<scalar> LapPlusProb = mu * laplacian_;
     for (label i = 0; i < d_; ++i) {
-        LapPlusProb[i][i] += probs[i] + SMALL;
+        LapPlusProb[i][i] += probs[i] + shift;
     }
     return LLTMatrix<scalar>(LapPlusProb);
 }

@@ -4,9 +4,9 @@ PCGBandit tunes PCG preconditioners during OpenFOAM simulations. The package inc
 
 - `ICTC`: incomplete Cholesky with a configurable drop tolerance.
 - `FGAMG`: multigrid with cached ICTC/DIC smoothing factors and smoother parameters that can vary across levels.
-- `SOR` and `DICSOR`: parameterized SOR smoothers, with optional DIC smoothing before SOR.
 - `subspaceInitialization`: initial-guess corrections from previous iterates, including the standalone `siPCG` solver.
-- `SpectralINF`: a bandit algorithm that shares feedback between similar configurations.
+- `SOR` and `DICSOR`: parameterized SOR smoothers, with optional DIC smoothing before SOR.
+- `SpectralINF` and `SpectralUCB`: bandit algorithms that share feedback between similar configurations.
 
 ## Setup
 
@@ -55,7 +55,7 @@ These supplement the usual PCG controls:
 |---------|---------|-------------|
 | `DICTune` | `yes` | Include DIC as a candidate. |
 | `residualContext` | `no` | Use a separate bandit for solves with `relTol 0`. |
-| `banditAlgorithm` | `TsallisINF` | `TsallisINF`, `SpectralINF`, or `ThompsonSampling`. |
+| `banditAlgorithm` | `TsallisINF` | `TsallisINF`, `SpectralINF`, `SpectralUCB`, or `ThompsonSampling`. |
 | `lossEstimator` | `RV` | `RV` or `IW` for TsallisINF; unused by the other algorithms. |
 | `deterministic` | `no` | Use estimated operation cost instead of elapsed solver time as feedback. |
 | `randomUniform` | `no` | Choose candidates uniformly without learning. |
@@ -71,12 +71,25 @@ Set `banditAlgorithm SpectralINF;` to share feedback through a graph built from 
 |---------|---------|-------------|
 | `similarity` | `lattice` | `lattice` or `kernel` |
 | `mu` | `0.001` | Graph regularization strength. |
-| `eta` | `0.1` | Fixed learning rate. |
+| `eta` | `0.01` | Fixed learning rate. |
 | `alpha` | `0.9` | Entropy parameter; `0` selects it automatically and `1` uses a softmax update. |
 | `gamma` | `0.0` | Mixing weight for a D-optimal exploration distribution; `0` disables mixing. |
 | `useBonus` | `no` | Enable optimism bonuses, using more expensive direct solves. |
 
 `lattice` connects configurations along adjacent parameter values, treating distinct categorical values as neighbors. `kernel` multiplies `1/(1 + distance)` across parameter axes and discards weights below `0.1`.
+
+### SpectralUCB
+
+Set `banditAlgorithm SpectralUCB;` in the solver entry. SpectralUCB uses the same configuration graph controls and selects the arm with the lowest predicted solver cost minus its confidence bonus. It uses a fixed confidence multiplier as in the experiments in [Spectral Bandits](https://jmlr.org/papers/volume21/16-529/16-529.pdf).
+
+| Keyword | Default | Description |
+|---------|---------|-------------|
+| `similarity` | `lattice` | `lattice` or `kernel`. |
+| `lambda` | `0.1` | Positive diagonal regularization added to the graph Laplacian. |
+| `c` | `0.01` | Nonnegative multiplier for the confidence width, in the learner's cost units. |
+| `normalizeLosses` | `yes` | Divide predicted costs by the running empirical mean before applying the confidence bonus. |
+
+With `normalizeLosses yes;`, SpectralUCB uses the latest arithmetic mean of all positive, finite costs observed by the bandit to rescale the full fitted cost vector. In this mode, a value of `1` for `c` corresponds to the running mean cost. With `normalizeLosses no;`, `c` uses the original solver-cost units.
 
 ### ICTC drop tolerance
 
@@ -121,8 +134,9 @@ numDroptols                 8;
 | `nPostSweepsTune` | `(1 2)` |
 | `nFinestSweepsTune` | `(2)` |
 | `nVcyclesTune` | `(1 2)` |
+| `scaleCorrectionTune` | `(yes no)` |
 
-Without smoother tuning, multigrid candidates use `DICGaussSeidel`. Explicit `nCellsInCoarsestLevelTune` list values are clamped to the minimum local cell count across ranks, with a lower bound of one.
+Without smoother tuning, multigrid candidates use `DICGaussSeidel`. Without `scaleCorrectionTune`, they keep GAMG's default `scaleCorrection` (on for symmetric matrices); `scaleCorrectionTune (no);` turns it off for every multigrid candidate. Explicit `nCellsInCoarsestLevelTune` list values are clamped to the minimum local cell count across ranks, with a lower bound of one.
 
 #### ICTC smoothers
 

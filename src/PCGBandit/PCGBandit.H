@@ -6,7 +6,7 @@ Group
 Description
     Preconditioned conjugate gradient solver for symmetric lduMatrices.
     Selects preconditioner and initial-guess configurations using Tsallis-INF,
-    SpectralINF, or Thompson sampling.
+    SpectralINF, SpectralUCB, or Thompson sampling.
 SourceFiles
     PCGBandit.C
 \*---------------------------------------------------------------------------*/

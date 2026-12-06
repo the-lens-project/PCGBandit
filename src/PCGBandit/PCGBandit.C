@@ -15,6 +15,9 @@
 
 #include "HashTable.H"
 
+#include <cmath>
+#include <limits>
+
 //#define PCGB_DEBUG
 //#define DUMP_ABSOL
 
@@ -110,7 +113,7 @@ Foam::PCGBandit::PCGBandit
         configurationSpaces.set
         (
             banditName_,
-            configurationSpace(solverControls, matrix, static_)
+            configurationSpace(solverControls, matrix, static_, banditName_)
         );
         #ifdef PCGB_DEBUG
         Info<< "Preconditioner configurations for " << banditName_ << " : " << configurationSpaces[banditName_].dicts() << endl;
@@ -162,6 +165,8 @@ void Foam::PCGBandit::queryLearner
                 #include "ThompsonSampling.H"
             } else if (banditAlgorithm_ == "SpectralINF") {
                 #include "spectralINF.H"
+            } else if (banditAlgorithm_ == "SpectralUCB") {
+                #include "spectralUCB.H"
             } else {
                 #include "TsallisINF.H"
             }

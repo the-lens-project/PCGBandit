@@ -63,8 +63,13 @@ public:
         //- Eigenvalue-based upper bound on dTr(mu); computes eigendecomposition on each call.
         scalar dEff(scalar mu) const;
         
-        //- Factor mu*L + diag(probs + SMALL) by full Cholesky.
-        LLTMatrix<scalar> cholLapPlusProb(const scalarField& probs, const scalar mu) const;
+        //- Factor mu*L + diag(probs + shift) by full Cholesky.
+        LLTMatrix<scalar> cholLapPlusProb
+        (
+            const scalarField& probs,
+            const scalar mu,
+            const scalar shift = SMALL
+        ) const;
         //- Return p maximizing Tr(diag(p)*A^-1) if trace, else log det(A).
         //  A=mu*L+diag(p+SMALL); optional traceObjective receives the trace
         //  at the returned p, even when maximizing log determinant.

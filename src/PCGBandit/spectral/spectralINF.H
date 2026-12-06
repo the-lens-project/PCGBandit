@@ -1,5 +1,5 @@
 const scalar mu = controlDict_.getOrDefault<scalar>("mu", 0.001);
-const scalar eta = controlDict_.getOrDefault<scalar>("eta", 0.1);
+const scalar eta = controlDict_.getOrDefault<scalar>("eta", 0.01);
 const scalar alpha = controlDict_.getOrDefault<scalar>("alpha", 0.9);
 const scalar gamma = controlDict_.getOrDefault<scalar>("gamma", 0.0);
 const bool useBonus = Switch(controlDict_.getOrDefault<word>("useBonus", "no"));
